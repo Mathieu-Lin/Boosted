@@ -12,6 +12,7 @@ import {
   updateDeck,
   deleteDeck,
   createFolder,
+  updateFolder,
   deleteFolder,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -47,6 +48,12 @@ export default function DashboardPage() {
   const [folderName, setFolderName] = useState("");
   const [folderColor, setFolderColor] = useState("indigo");
   const [creatingFolder, setCreatingFolder] = useState(false);
+
+  // Edit folder inline state
+  const [editingFolderId, setEditingFolderId] = useState<number | null>(null);
+  const [editFolderName, setEditFolderName] = useState("");
+  const [editFolderColor, setEditFolderColor] = useState("indigo");
+  const [savingFolder, setSavingFolder] = useState(false);
 
   // New deck form
   const [showDeckForm, setShowDeckForm] = useState(false);
@@ -135,6 +142,31 @@ export default function DashboardPage() {
       console.error(err);
     } finally {
       setCreatingFolder(false);
+    }
+  };
+
+  const startEditFolder = (folder: Folder, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingFolderId(folder.id);
+    setEditFolderName(folder.name);
+    setEditFolderColor(folder.color || "indigo");
+  };
+
+  const handleSaveEditFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingFolderId === null || !editFolderName.trim() || savingFolder) return;
+    setSavingFolder(true);
+    try {
+      await updateFolder(editingFolderId, {
+        name: editFolderName.trim(),
+        color: editFolderColor,
+      });
+      setEditingFolderId(null);
+      await Promise.all([loadFoldersAndCategories(), loadDecks()]);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSavingFolder(false);
     }
   };
 
@@ -332,6 +364,58 @@ export default function DashboardPage() {
                 folders.map((folder) => {
                   const colorStyle = FOLDER_COLORS[folder.color] || FOLDER_COLORS.indigo;
                   const isActive = selectedFolder === folder.id;
+                  const isEditingThis = editingFolderId === folder.id;
+
+                  if (isEditingThis) {
+                    return (
+                      <form
+                        key={folder.id}
+                        onSubmit={handleSaveEditFolder}
+                        className="animate-scale-in space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5"
+                      >
+                        <input
+                          type="text"
+                          value={editFolderName}
+                          onChange={(e) => setEditFolderName(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs focus:border-indigo-500 focus:outline-none"
+                          required
+                          autoFocus
+                        />
+                        <div className="flex items-center justify-between">
+                          <div className="flex gap-1.5">
+                            {Object.entries(FOLDER_COLORS).map(([key, styles]) => (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => setEditFolderColor(key)}
+                                className={`h-3.5 w-3.5 rounded-full transition ${styles.dot} ${
+                                  editFolderColor === key
+                                    ? "scale-110 ring-2 ring-slate-900 ring-offset-1"
+                                    : "opacity-60 hover:opacity-100"
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingFolderId(null)}
+                              className="rounded px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-200"
+                            >
+                              ✕
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={savingFolder}
+                              className="rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                            >
+                              ✓
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    );
+                  }
 
                   return (
                     <div
@@ -348,8 +432,15 @@ export default function DashboardPage() {
                         <span className="truncate">{folder.name}</span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <span className="text-xs text-slate-400">{folder.deck_count}</span>
+                        <button
+                          onClick={(e) => startEditFolder(folder, e)}
+                          title={t("dashboard.editFolder")}
+                          className="hidden rounded px-1 text-xs text-slate-400 hover:bg-indigo-100 hover:text-indigo-700 group-hover:inline-block"
+                        >
+                          ✎
+                        </button>
                         <button
                           onClick={(e) => handleDeleteFolder(folder, e)}
                           title={t("dashboard.delete")}

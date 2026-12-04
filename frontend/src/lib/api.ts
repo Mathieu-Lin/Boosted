@@ -310,6 +310,25 @@ export async function fetchBook(bookId: string): Promise<Book> {
   return res.json();
 }
 
+export async function updateBook(
+  bookId: number,
+  payload: {
+    title?: string;
+    description?: string | null;
+    language?: string | null;
+    category?: string | null;
+    cover_color?: string;
+  }
+): Promise<Book> {
+  const res = await fetch(`${API_BASE}/books/${bookId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error("Failed to update book");
+  return res.json();
+}
+
 export async function deleteBook(bookId: number): Promise<void> {
   const res = await fetch(`${API_BASE}/books/${bookId}`, { method: "DELETE" });
   if (!res.ok) throw new Error("Failed to delete book");

@@ -25,6 +25,8 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
   const [cards, setCards] = useState<Card[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [deckTitle, setDeckTitle] = useState("");
+  const [deckDescription, setDeckDescription] = useState("");
   const [deckCategory, setDeckCategory] = useState("");
   const [deckFolderId, setDeckFolderId] = useState<string>("");
   const [savingMeta, setSavingMeta] = useState(false);
@@ -42,6 +44,8 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
     Promise.all([fetchDeck(id), fetchDeckCards(id), fetchFolders()])
       .then(([deckData, cardsData, foldersData]) => {
         setDeck(deckData);
+        setDeckTitle(deckData.title || "");
+        setDeckDescription(deckData.description || "");
         setDeckCategory(deckData.category || "");
         setDeckFolderId(deckData.folder_id ? String(deckData.folder_id) : "");
         setCards(cardsData);
@@ -56,7 +60,10 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
     if (!deck || savingMeta) return;
     setSavingMeta(true);
     try {
+      if (!deckTitle.trim()) return;
       const updated = await updateDeck(deck.id, {
+        title: deckTitle.trim(),
+        description: deckDescription.trim() || null,
         category: deckCategory.trim() || null,
         folder_id: deckFolderId ? Number(deckFolderId) : null,
       });
@@ -182,47 +189,75 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
         </div>
       </div>
 
-      {/* Folder & Category */}
+      {/* Deck Metadata (Title, Description, Folder & Category) */}
       <form
         onSubmit={handleSaveMeta}
-        className="mb-8 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end"
+        className="mb-8 space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
       >
-        <div className="flex-1">
-          <label className="mb-1 block text-xs font-medium text-slate-500">
-            {t("deck.folderLabel")}
-          </label>
-          <select
-            value={deckFolderId}
-            onChange={(e) => setDeckFolderId(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-500">
+              {t("deck.titleLabel")}
+            </label>
+            <input
+              type="text"
+              value={deckTitle}
+              onChange={(e) => setDeckTitle(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-500">
+              {t("deck.descriptionLabel")}
+            </label>
+            <input
+              type="text"
+              value={deckDescription}
+              onChange={(e) => setDeckDescription(e.target.value)}
+              placeholder={t("dashboard.descriptionPlaceholder")}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-500">
+              {t("deck.folderLabel")}
+            </label>
+            <select
+              value={deckFolderId}
+              onChange={(e) => setDeckFolderId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="">{t("dashboard.unassigned")}</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-500">
+              {t("deck.categoryLabel")}
+            </label>
+            <input
+              type="text"
+              placeholder={t("dashboard.categoryPlaceholder")}
+              value={deckCategory}
+              onChange={(e) => setDeckCategory(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={savingMeta}
+            className="rounded-xl bg-slate-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
           >
-            <option value="">{t("dashboard.unassigned")}</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+            {savingMeta ? t("deck.saving") : t("deck.saveMeta")}
+          </button>
         </div>
-        <div className="flex-1">
-          <label className="mb-1 block text-xs font-medium text-slate-500">
-            {t("deck.categoryLabel")}
-          </label>
-          <input
-            type="text"
-            placeholder={t("dashboard.categoryPlaceholder")}
-            value={deckCategory}
-            onChange={(e) => setDeckCategory(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={savingMeta}
-          className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-        >
-          {savingMeta ? t("deck.saving") : t("deck.saveMeta")}
-        </button>
       </form>
 
       {/* Quick Add Card */}

@@ -6,6 +6,7 @@ import {
   Book,
   Lesson,
   fetchBook,
+  updateBook,
   fetchBookLessons,
   createLesson,
   updateLesson,
@@ -27,6 +28,15 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
   const [practiceText, setPracticeText] = useState("");
   const [showSolution, setShowSolution] = useState(false);
 
+  // Edit book form
+  const [showEditBook, setShowEditBook] = useState(false);
+  const [editBookTitle, setEditBookTitle] = useState("");
+  const [editBookLang, setEditBookLang] = useState("");
+  const [editBookCategory, setEditBookCategory] = useState("");
+  const [editBookDesc, setEditBookDesc] = useState("");
+  const [editBookColor, setEditBookColor] = useState("indigo");
+  const [savingBook, setSavingBook] = useState(false);
+
   // Create lesson form
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -47,6 +57,11 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
     Promise.all([fetchBook(id), fetchBookLessons(id)])
       .then(([bookData, lessonsData]) => {
         setBook(bookData);
+        setEditBookTitle(bookData.title || "");
+        setEditBookLang(bookData.language || "");
+        setEditBookCategory(bookData.category || "");
+        setEditBookDesc(bookData.description || "");
+        setEditBookColor(bookData.cover_color || "indigo");
         setLessons(lessonsData);
         if (lessonsData.length > 0) {
           setSelectedId(lessonsData[0].id);
@@ -65,6 +80,27 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
     setShowSolution(false);
     setIsEditing(false);
     setShowAddForm(false);
+  };
+
+  const handleSaveBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!book || !editBookTitle.trim() || savingBook) return;
+    setSavingBook(true);
+    try {
+      const updated = await updateBook(book.id, {
+        title: editBookTitle.trim(),
+        language: editBookLang.trim() || null,
+        category: editBookCategory.trim() || null,
+        description: editBookDesc.trim() || null,
+        cover_color: editBookColor,
+      });
+      setBook(updated);
+      setShowEditBook(false);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSavingBook(false);
+    }
   };
 
   const handleCreateLesson = async (e: React.FormEvent) => {
@@ -181,16 +217,108 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
           {book.description && <p className="mt-1 text-sm text-slate-600">{book.description}</p>}
         </div>
 
-        <button
-          onClick={() => {
-            setShowAddForm((prev) => !prev);
-            setIsEditing(false);
-          }}
-          className="self-start rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-700 sm:self-auto"
-        >
-          {showAddForm ? t("dashboard.closeForm") : t("book.newLessonBtn")}
-        </button>
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+          <button
+            onClick={() => setShowEditBook((prev) => !prev)}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            {showEditBook ? t("dashboard.closeForm") : t("book.editBook")}
+          </button>
+          <button
+            onClick={() => {
+              setShowAddForm((prev) => !prev);
+              setIsEditing(false);
+            }}
+            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-700"
+          >
+            {showAddForm ? t("dashboard.closeForm") : t("book.newLessonBtn")}
+          </button>
+        </div>
       </div>
+
+      {showEditBook && (
+        <form
+          onSubmit={handleSaveBook}
+          className="animate-scale-in mb-6 rounded-2xl border border-indigo-200 bg-white p-5 shadow-md"
+        >
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500">
+            {t("book.editBookTitle")}
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input
+              type="text"
+              value={editBookTitle}
+              onChange={(e) => setEditBookTitle(e.target.value)}
+              placeholder={t("books.bookTitlePlaceholder")}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              required
+            />
+            <input
+              type="text"
+              value={editBookLang}
+              onChange={(e) => setEditBookLang(e.target.value)}
+              placeholder={t("books.languagePlaceholder")}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={editBookCategory}
+              onChange={(e) => setEditBookCategory(e.target.value)}
+              placeholder={t("books.categoryPlaceholder")}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={editBookDesc}
+              onChange={(e) => setEditBookDesc(e.target.value)}
+              placeholder={t("books.descPlaceholder")}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              {["indigo", "rose", "emerald", "amber", "sky", "slate"].map((colorKey) => {
+                const dotMap: Record<string, string> = {
+                  indigo: "bg-indigo-500",
+                  rose: "bg-rose-500",
+                  emerald: "bg-emerald-500",
+                  amber: "bg-amber-500",
+                  sky: "bg-sky-500",
+                  slate: "bg-slate-700",
+                };
+                return (
+                  <button
+                    key={colorKey}
+                    type="button"
+                    onClick={() => setEditBookColor(colorKey)}
+                    className={`h-5 w-5 rounded-full transition ${dotMap[colorKey]} ${
+                      editBookColor === colorKey
+                        ? "scale-110 ring-2 ring-slate-900 ring-offset-2"
+                        : "opacity-60 hover:opacity-100"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEditBook(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {t("dashboard.cancel")}
+              </button>
+              <button
+                type="submit"
+                disabled={savingBook}
+                className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {savingBook ? t("deck.saving") : t("deck.save")}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         {/* Sidebar: Lessons Table of Contents */}
