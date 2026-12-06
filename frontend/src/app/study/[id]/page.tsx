@@ -14,6 +14,10 @@ function shuffleCards(items: Card[]): Card[] {
   return copy;
 }
 
+function isLongText(text: string): boolean {
+  return text.length > 110 || text.includes("\n");
+}
+
 export default function StudyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { t } = useI18n();
@@ -114,8 +118,11 @@ export default function StudyPage({ params }: { params: Promise<{ id: string }> 
     return <div className="p-10 text-center text-slate-500">{t("study.loading")}</div>;
   }
 
+  const frontIsLong = currentCard ? isLongText(currentCard.front) : false;
+  const backIsLong = currentCard ? isLongText(currentCard.back) : false;
+
   return (
-    <main className="mx-auto flex min-h-[82vh] max-w-2xl flex-col justify-between px-4 py-8">
+    <main className="mx-auto flex min-h-[82vh] max-w-2xl flex-col justify-between gap-6 px-4 py-8">
       {/* Top Bar */}
       <div className="flex items-center justify-between">
         <Link href="/" className="text-sm font-medium text-slate-600 transition hover:text-slate-900">
@@ -169,39 +176,67 @@ export default function StudyPage({ params }: { params: Promise<{ id: string }> 
           </div>
         </div>
       ) : (
-        <div key={currentCard.id} className="animate-glide-in my-auto py-6">
-          {/* 3D Perspective Flip Card */}
+        <div key={currentCard.id} className="animate-glide-in my-auto w-full py-2">
+          {/* 3D Perspective Flip Card (CSS Grid auto-sizing, no overflow, no mirror bleed) */}
           <div
             onClick={() => setIsFlipped((prev) => !prev)}
-            className="perspective-1000 cursor-pointer select-none"
+            className="perspective-1000 w-full cursor-pointer select-none"
           >
             <div
-              className={`preserve-3d relative min-h-[320px] w-full ${
+              className={`preserve-3d grid w-full ${
                 isFlipped ? "rotate-y-180" : ""
               }`}
             >
               {/* Front Face */}
-              <div className="backface-hidden absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-lg shadow-slate-200/60 transition hover:border-indigo-300">
-                <span className="mb-4 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+              <div
+                className={`backface-hidden col-start-1 row-start-1 flex min-h-[300px] w-full flex-col items-center justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-lg shadow-slate-200/60 transition-[border-color,opacity] duration-200 hover:border-indigo-300 sm:p-8 [transform:rotateY(0deg)] ${
+                  isFlipped ? "pointer-events-none opacity-0" : "opacity-100"
+                }`}
+              >
+                <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-indigo-600">
                   {t("study.question")}
                 </span>
-                <p className="whitespace-pre-wrap text-2xl font-semibold text-slate-900">
-                  {currentCard.front}
-                </p>
-                <span className="mt-8 text-xs text-slate-400">
+
+                <div className="my-5 max-h-[50vh] w-full overflow-y-auto px-1">
+                  <p
+                    className={`whitespace-pre-wrap break-words font-semibold text-slate-900 ${
+                      frontIsLong
+                        ? "text-left text-base leading-relaxed sm:text-lg"
+                        : "text-center text-xl leading-snug sm:text-2xl"
+                    }`}
+                  >
+                    {currentCard.front}
+                  </p>
+                </div>
+
+                <span className="text-xs text-slate-400">
                   {t("study.flipHint")}
                 </span>
               </div>
 
               {/* Back Face */}
-              <div className="backface-hidden rotate-y-180 absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-indigo-200 bg-gradient-to-br from-white to-indigo-50/40 p-8 text-center shadow-lg shadow-indigo-100/60">
-                <span className="mb-4 rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-700">
+              <div
+                className={`backface-hidden rotate-y-180 col-start-1 row-start-1 flex min-h-[300px] w-full flex-col items-center justify-between rounded-2xl border border-indigo-200 bg-white p-6 shadow-lg shadow-indigo-100/60 transition-[border-color,opacity] duration-200 sm:p-8 ${
+                  isFlipped ? "opacity-100" : "pointer-events-none opacity-0"
+                }`}
+              >
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-700">
                   {t("study.answer")}
                 </span>
-                <p className="whitespace-pre-wrap text-2xl font-semibold text-slate-900">
-                  {currentCard.back}
-                </p>
-                <span className="mt-8 text-xs text-slate-400">
+
+                <div className="my-5 max-h-[50vh] w-full overflow-y-auto px-1">
+                  <p
+                    className={`whitespace-pre-wrap break-words font-medium text-slate-800 ${
+                      backIsLong
+                        ? "text-left text-base leading-relaxed sm:text-lg"
+                        : "text-center text-xl font-semibold leading-snug text-slate-900 sm:text-2xl"
+                    }`}
+                  >
+                    {currentCard.back}
+                  </p>
+                </div>
+
+                <span className="text-xs text-slate-400">
                   {t("study.flipHint")}
                 </span>
               </div>
