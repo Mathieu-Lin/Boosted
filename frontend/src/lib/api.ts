@@ -284,8 +284,9 @@ export async function fetchDueCards(deckId: string): Promise<Card[]> {
   return res.json();
 }
 
-export async function fetchQuiz(deckId: string, limit = 10): Promise<QuizQuestion[]> {
-  const res = await fetch(`${API_BASE}/decks/${deckId}/quiz?limit=${limit}`, { cache: "no-store" });
+export async function fetchQuiz(deckId: string, limit?: number): Promise<QuizQuestion[]> {
+  const qs = limit !== undefined ? `?limit=${limit}` : "";
+  const res = await fetch(`${API_BASE}/decks/${deckId}/quiz${qs}`, { cache: "no-store" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || "Failed to generate quiz");

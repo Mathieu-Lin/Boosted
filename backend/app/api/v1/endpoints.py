@@ -798,7 +798,7 @@ def get_due_cards(deck_id: int, session: Session = Depends(get_session)):
 @router.get("/decks/{deck_id}/quiz")
 def generate_quiz(
     deck_id: int,
-    limit: int = Query(default=10, ge=1, le=100),
+    limit: Optional[int] = Query(default=None, ge=1),
     session: Session = Depends(get_session),
 ):
     deck = session.get(Deck, deck_id)
@@ -810,7 +810,8 @@ def generate_quiz(
         raise HTTPException(status_code=400, detail="Minimum 2 cards required to start a quiz.")
 
     unique_answers = list({c.back for c in cards})
-    sample = random.sample(cards, min(limit, len(cards)))
+    sample_size = len(cards) if limit is None else min(limit, len(cards))
+    sample = random.sample(cards, sample_size)
 
     quiz_items = []
     for card in sample:

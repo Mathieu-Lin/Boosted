@@ -139,6 +139,8 @@ const TRANSLATIONS: Record<Locale, Dictionary> = {
     "match.noMistakes": "Flawless run! Zero mistakes.",
     "match.mistakes": "{count} mistake(s) (+{count} s penalty)",
     "match.playAgain": "Play again (new pairs)",
+    "match.pairsLabel": "Cards to match: {count} / {max}",
+    "match.max": "All ({max})",
     "match.instructions": "Match each question with its answer as fast as possible. Each mistake adds +1.0 s.",
 
     // Write Page
@@ -366,6 +368,8 @@ const TRANSLATIONS: Record<Locale, Dictionary> = {
     "match.noMistakes": "Sans faute ! Aucune erreur.",
     "match.mistakes": "{count} erreur(s) (+{count} s de pénalité)",
     "match.playAgain": "Rejouer (nouvelles paires)",
+    "match.pairsLabel": "Cartes à associer : {count} / {max}",
+    "match.max": "Toutes ({max})",
     "match.instructions": "Associez chaque question à sa réponse le plus vite possible. Chaque erreur ajoute +1.0 s.",
 
     // Write Page

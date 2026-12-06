@@ -21,7 +21,7 @@ function shuffle<T>(items: T[]): T[] {
   return copy;
 }
 
-const MAX_PAIRS = 6;
+const DEFAULT_PAIRS = 6;
 
 export default function MatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -29,6 +29,9 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
 
   const [deck, setDeck] = useState<Deck | null>(null);
   const [allCards, setAllCards] = useState<Card[]>([]);
+  const [pairCount, setPairCount] = useState<number>(DEFAULT_PAIRS);
+  const [roundId, setRoundId] = useState<number>(0);
+
   const [tiles, setTiles] = useState<MatchTile[]>([]);
   const [matchedIds, setMatchedIds] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<MatchTile[]>([]);
@@ -42,55 +45,76 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
   const [bestTimeMs, setBestTimeMs] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const startNewRound = useCallback((cardsSource: Card[]) => {
-    const chosen = shuffle(cardsSource).slice(0, Math.min(MAX_PAIRS, cardsSource.length));
-    const generated: MatchTile[] = [];
-    chosen.forEach((c) => {
-      generated.push({ uid: `f-${c.id}`, cardId: c.id, side: "front", text: c.front });
-      generated.push({ uid: `b-${c.id}`, cardId: c.id, side: "back", text: c.back });
-    });
+  const loadBestTime = useCallback(
+    (count: number) => {
+      const savedBest = window.localStorage.getItem(`match_best_${id}_${count}`);
+      if (savedBest) {
+        const parsed = Number(savedBest);
+        setBestTimeMs(!Number.isNaN(parsed) ? parsed : null);
+      } else {
+        setBestTimeMs(null);
+      }
+    },
+    [id]
+  );
 
-    setTiles(shuffle(generated));
-    setMatchedIds(new Set());
-    setSelected([]);
-    setWrongUids(new Set());
-    setElapsedMs(0);
-    setPenaltyMs(0);
-    setMistakes(0);
-    setIsWon(false);
-    setIsRunning(chosen.length >= 2);
-  }, []);
+  const startNewRound = useCallback(
+    (cardsSource: Card[], desiredPairs: number) => {
+      const clampedPairs = Math.max(2, Math.min(desiredPairs, cardsSource.length));
+      const chosen = shuffle(cardsSource).slice(0, clampedPairs);
+      const generated: MatchTile[] = [];
+      chosen.forEach((c) => {
+        generated.push({ uid: `f-${c.id}`, cardId: c.id, side: "front", text: c.front });
+        generated.push({ uid: `b-${c.id}`, cardId: c.id, side: "back", text: c.back });
+      });
+
+      setPairCount(clampedPairs);
+      loadBestTime(clampedPairs);
+      setTiles(shuffle(generated));
+      setMatchedIds(new Set());
+      setSelected([]);
+      setWrongUids(new Set());
+      setElapsedMs(0);
+      setPenaltyMs(0);
+      setMistakes(0);
+      setIsWon(false);
+      setIsRunning(chosen.length >= 2);
+      setRoundId((prev) => prev + 1);
+    },
+    [loadBestTime]
+  );
 
   useEffect(() => {
-    const savedBest = window.localStorage.getItem(`match_best_${id}`);
-    if (savedBest) {
-      const parsed = Number(savedBest);
-      if (!Number.isNaN(parsed)) setBestTimeMs(parsed);
-    }
-
     Promise.all([fetchDeck(id), fetchDeckCards(id)])
       .then(([deckData, cardsData]) => {
         setDeck(deckData);
         setAllCards(cardsData);
         if (cardsData.length >= 2) {
-          startNewRound(cardsData);
+          const initialPairs = Math.min(DEFAULT_PAIRS, cardsData.length);
+          startNewRound(cardsData, initialPairs);
         }
       })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [id, startNewRound]);
 
+  // Timer resets cleanly on every new roundId
   useEffect(() => {
     if (!isRunning) return;
-    const startedAt = Date.now() - elapsedMs;
+    const startedAt = Date.now();
     const interval = setInterval(() => {
       setElapsedMs(Date.now() - startedAt);
     }, 100);
     return () => clearInterval(interval);
-  }, [isRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isRunning, roundId]);
 
   const totalTimeMs = elapsedMs + penaltyMs;
   const formatTime = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+  const handlePairCountChange = (nextCount: number) => {
+    if (allCards.length < 2) return;
+    startNewRound(allCards, nextCount);
+  };
 
   const handleTileClick = (tile: MatchTile) => {
     if (isWon || matchedIds.has(tile.cardId) || wrongUids.size > 0) return;
@@ -118,7 +142,7 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
           const finalScore = elapsedMs + penaltyMs;
           if (bestTimeMs === null || finalScore < bestTimeMs) {
             setBestTimeMs(finalScore);
-            window.localStorage.setItem(`match_best_${id}`, String(finalScore));
+            window.localStorage.setItem(`match_best_${id}_${pairCount}`, String(finalScore));
           }
         }
       } else {
@@ -161,9 +185,12 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
     );
   }
 
+  const maxCards = allCards.length;
+  const presets = [4, 6, 8, 12].filter((n) => n < maxCards);
+
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <main className="mx-auto max-w-5xl px-4 py-8">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <Link href="/" className="text-sm font-medium text-slate-600 hover:text-slate-900">
             {t("nav.backToDecks")}
@@ -185,6 +212,57 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
         </div>
       </div>
 
+      {/* Pair Count Selector (2 up to all cards in deck) */}
+      {maxCards > 2 && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white/90 px-4 py-3 shadow-xs">
+          <div className="flex flex-1 flex-wrap items-center gap-3">
+            <label
+              htmlFor="match-pair-slider"
+              className="text-xs font-semibold text-slate-700"
+            >
+              {t("match.pairsLabel", { count: pairCount, max: maxCards })}
+            </label>
+            <input
+              id="match-pair-slider"
+              type="range"
+              min={2}
+              max={maxCards}
+              value={pairCount}
+              onChange={(e) => handlePairCountChange(Number(e.target.value))}
+              className="h-1.5 min-w-[140px] flex-1 cursor-pointer accent-indigo-600"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {presets.map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => handlePairCountChange(n)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  pairCount === n
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => handlePairCountChange(maxCards)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                pairCount === maxCards
+                  ? "bg-indigo-600 text-white shadow-2xs"
+                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {t("match.max", { max: maxCards })}
+            </button>
+          </div>
+        </div>
+      )}
+
       {isWon ? (
         <div className="animate-scale-in mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-md">
           <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-700">
@@ -203,7 +281,7 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <button
-              onClick={() => startNewRound(allCards)}
+              onClick={() => startNewRound(allCards, pairCount)}
               className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-700"
             >
               {t("match.playAgain")}
@@ -229,7 +307,7 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
                 return (
                   <div
                     key={tile.uid}
-                    className="min-h-[115px] scale-95 rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/30 opacity-25 transition-all duration-300"
+                    className="min-h-[110px] scale-95 rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/30 opacity-25 transition-all duration-300"
                   />
                 );
               }
@@ -243,16 +321,24 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
                   "border-indigo-600 bg-indigo-50 text-indigo-950 ring-2 ring-indigo-200 -translate-y-0.5 shadow-md";
               }
 
-              return (
-                <button
-                  key={tile.uid}
-                  onClick={() => handleTileClick(tile)}
-                  className={`flex min-h-[115px] flex-col items-center justify-center rounded-2xl border p-4 text-center text-sm font-medium transition-all duration-200 ${tileClass}`}
-                >
-                  <span className="whitespace-pre-wrap break-words">{tile.text}</span>
-                </button>
-              );
-            })}
+              const isLong = tile.text.length > 90 || tile.text.includes("\n");
+
+                            return (
+                              <button
+                                key={tile.uid}
+                                onClick={() => handleTileClick(tile)}
+                                className={`flex min-h-[120px] max-h-[220px] flex-col overflow-y-auto rounded-2xl border p-3.5 text-sm font-medium transition-all duration-200 ${tileClass}`}
+                              >
+                                <span
+                                  className={`my-auto w-full whitespace-pre-wrap break-words ${
+                                    isLong ? "text-left text-xs leading-relaxed" : "text-center"
+                                  }`}
+                                >
+                                  {tile.text}
+                                </span>
+                              </button>
+                            );
+                          })}
           </div>
         </>
       )}

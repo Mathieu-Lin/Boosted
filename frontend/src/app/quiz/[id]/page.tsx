@@ -23,7 +23,7 @@ export default function QuizPage({ params }: { params: Promise<{ id: string }> }
     setSelectedChoice(null);
     setScore(0);
 
-    fetchQuiz(id, 10)
+    fetchQuiz(id)
       .then(setQuestions)
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
