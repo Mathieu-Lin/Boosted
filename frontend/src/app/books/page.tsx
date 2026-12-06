@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Book, fetchBooks, createBook, deleteBook } from "@/lib/api";
+import { Book, fetchBooks, createBook, deleteBook, exportBackupData, importBackupData, triggerJsonDownload } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 const COVER_STYLES: Record<string, string> = {
@@ -39,6 +39,8 @@ export default function BooksPage() {
   const [description, setDescription] = useState("");
   const [coverColor, setCoverColor] = useState("indigo");
   const [creating, setCreating] = useState(false);
+  const [transferMsg, setTransferMsg] = useState<string | null>(null);
+  const importBooksRef = useRef<HTMLInputElement>(null);
 
   const loadBooks = useCallback(async () => {
     setLoading(true);
@@ -98,6 +100,59 @@ export default function BooksPage() {
     }
   };
 
+  const showTransferMsg = (msg: string) => {
+    setTransferMsg(msg);
+    setTimeout(() => setTransferMsg((prev) => (prev === msg ? null : prev)), 4000);
+  };
+
+  const handleExportAllBooks = async () => {
+    try {
+      const data = await exportBackupData({
+        booksOnly: true,
+        language: selectedLang || undefined,
+      });
+      triggerJsonDownload(data, selectedLang ? `books-${selectedLang}` : "books");
+      showTransferMsg(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.exportError"));
+    }
+  };
+
+  const handleExportBook = async (book: Book) => {
+    try {
+      const data = await exportBackupData({ bookId: book.id });
+      triggerJsonDownload(data, `book-${book.title}`);
+      showTransferMsg(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.exportError"));
+    }
+  };
+
+  const handleImportBooks = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await importBackupData(parsed, { mode: "merge" });
+      showTransferMsg(
+        t("toast.importSuccess", {
+          folders: res.folders_imported,
+          decks: res.decks_imported,
+          cards: res.cards_imported,
+          books: res.books_imported ?? 0,
+          lessons: res.lessons_imported ?? 0,
+        })
+      );
+      await loadBooks();
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.importError"));
+    }
+  };
+
   const handleDelete = async (book: Book) => {
     if (!window.confirm(t("books.deleteBookConfirm", { title: book.title }))) return;
     try {
@@ -119,13 +174,40 @@ export default function BooksPage() {
           <p className="mt-1 text-sm text-slate-500">{t("books.subtitle")}</p>
         </div>
 
-        <button
-          onClick={() => setShowForm((prev) => !prev)}
-          className="self-start rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:self-auto"
-        >
-          {showForm ? t("dashboard.closeForm") : t("books.newBookBtn")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={handleExportAllBooks}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:text-indigo-700"
+          >
+            ↓ {t("transfer.exportBooks")}
+          </button>
+          <input
+            ref={importBooksRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportBooks}
+            className="hidden"
+          />
+          <button
+            onClick={() => importBooksRef.current?.click()}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-700"
+          >
+            ↑ {t("transfer.importBooks")}
+          </button>
+          <button
+            onClick={() => setShowForm((prev) => !prev)}
+            className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+          >
+            {showForm ? t("dashboard.closeForm") : t("books.newBookBtn")}
+          </button>
+        </div>
       </div>
+
+      {transferMsg && (
+        <div className="animate-fade-slide-up mb-5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-medium text-indigo-900">
+          {transferMsg}
+        </div>
+      )}
 
       {/* Create Book Form */}
       {showForm && (
@@ -279,12 +361,22 @@ export default function BooksPage() {
                         </span>
                       )}
                     </div>
-                    <button
-                      onClick={() => handleDelete(book)}
-                      className="rounded-md bg-black/15 px-2 py-0.5 text-xs text-white/80 transition hover:bg-black/30 hover:text-white"
-                    >
-                      ×
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        onClick={() => handleExportBook(book)}
+                        title={t("transfer.exportBook")}
+                        className="rounded-md bg-black/15 px-2 py-0.5 text-xs text-white/85 transition hover:bg-black/30 hover:text-white"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        onClick={() => handleDelete(book)}
+                        title={t("dashboard.delete")}
+                        className="rounded-md bg-black/15 px-2 py-0.5 text-xs text-white/85 transition hover:bg-black/30 hover:text-white"
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                   <h3 className="mt-3 text-lg font-bold leading-snug">{book.title}</h3>
                 </div>

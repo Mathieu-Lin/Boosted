@@ -68,20 +68,79 @@ export interface ImportResult {
   lessons_imported?: number;
 }
 
-// --- Export & Import ---
-export async function exportBackupData(): Promise<unknown> {
-  const res = await fetch(`${API_BASE}/export`, { cache: "no-store" });
+// --- Export & Import (Global & Granular) ---
+export interface ExportOptions {
+  folderId?: number;
+  deckId?: number;
+  category?: string;
+  bookId?: number;
+  booksOnly?: boolean;
+  language?: string;
+}
+
+export interface ImportOptions {
+  mode?: "merge" | "replace";
+  targetFolderId?: number;
+  targetCategory?: string;
+  targetDeckId?: number;
+  targetBookId?: number;
+}
+
+export async function exportBackupData(options?: ExportOptions): Promise<unknown> {
+  const params = new URLSearchParams();
+  if (options?.folderId !== undefined) params.set("folder_id", String(options.folderId));
+  if (options?.deckId !== undefined) params.set("deck_id", String(options.deckId));
+  if (options?.category && options.category.trim()) params.set("category", options.category.trim());
+  if (options?.bookId !== undefined) params.set("book_id", String(options.bookId));
+  if (options?.booksOnly) params.set("books_only", "true");
+  if (options?.language && options.language.trim()) params.set("language", options.language.trim());
+
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`${API_BASE}/export${qs}`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to export data");
   return res.json();
 }
 
+export function triggerJsonDownload(data: unknown, filenameBase: string): void {
+  const safeBase = filenameBase
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff\u00c0-\u024f_-]+/gi, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "") || "backup";
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `boosted-${safeBase}-${dateStr}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export async function importBackupData(
   payload: unknown,
-  mode: "merge" | "replace" = "merge"
+  modeOrOptions: "merge" | "replace" | ImportOptions = "merge"
 ): Promise<ImportResult> {
+  const opts: ImportOptions =
+    typeof modeOrOptions === "string" ? { mode: modeOrOptions } : modeOrOptions;
+
+  const extra: Record<string, unknown> = {
+    mode: opts.mode || "merge",
+  };
+  if (opts.targetFolderId !== undefined) extra.target_folder_id = opts.targetFolderId;
+  if (opts.targetCategory !== undefined) extra.target_category = opts.targetCategory;
+  if (opts.targetDeckId !== undefined) extra.target_deck_id = opts.targetDeckId;
+  if (opts.targetBookId !== undefined) extra.target_book_id = opts.targetBookId;
+
   const body =
     typeof payload === "object" && payload !== null
-      ? { ...(payload as Record<string, unknown>), mode }
+      ? { ...(payload as Record<string, unknown>), ...extra }
       : payload;
 
   const res = await fetch(`${API_BASE}/import`, {

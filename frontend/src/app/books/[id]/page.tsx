@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Book,
@@ -11,6 +11,9 @@ import {
   createLesson,
   updateLesson,
   deleteLesson,
+  exportBackupData,
+  importBackupData,
+  triggerJsonDownload,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -52,6 +55,8 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
   const [editPrompt, setEditPrompt] = useState("");
   const [editSolution, setEditSolution] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [transferMsg, setTransferMsg] = useState<string | null>(null);
+  const importLessonsRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     Promise.all([fetchBook(id), fetchBookLessons(id)])
@@ -169,6 +174,42 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
     }
   };
 
+  const showTransferMsg = (msg: string) => {
+    setTransferMsg(msg);
+    setTimeout(() => setTransferMsg((prev) => (prev === msg ? null : prev)), 4000);
+  };
+
+  const handleExportBook = async () => {
+    if (!book) return;
+    try {
+      const data = await exportBackupData({ bookId: book.id });
+      triggerJsonDownload(data, `book-${book.title}`);
+      showTransferMsg(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.exportError"));
+    }
+  };
+
+  const handleImportLessons = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !book) return;
+    e.target.value = "";
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await importBackupData(parsed, { mode: "merge", targetBookId: book.id });
+      const refreshed = await fetchBookLessons(id);
+      setLessons(refreshed);
+      if (refreshed.length > 0 && selectedId === null) {
+        setSelectedId(refreshed[0].id);
+      }
+      showTransferMsg(t("transfer.lessonsImported", { count: res.lessons_imported ?? 0 }));
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.importError"));
+    }
+  };
+
   const handleDeleteLesson = async () => {
     if (!activeLesson) return;
     if (!window.confirm(t("book.deleteLessonConfirm"))) return;
@@ -217,10 +258,29 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
           {book.description && <p className="mt-1 text-sm text-slate-600">{book.description}</p>}
         </div>
 
-        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={handleExportBook}
+            className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+          >
+            ↓ {t("transfer.exportBook")}
+          </button>
+          <input
+            ref={importLessonsRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportLessons}
+            className="hidden"
+          />
+          <button
+            onClick={() => importLessonsRef.current?.click()}
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+          >
+            ↑ {t("transfer.importLessons")}
+          </button>
           <button
             onClick={() => setShowEditBook((prev) => !prev)}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           >
             {showEditBook ? t("dashboard.closeForm") : t("book.editBook")}
           </button>
@@ -235,6 +295,12 @@ export default function BookDetailPage({ params }: { params: Promise<{ id: strin
           </button>
         </div>
       </div>
+
+      {transferMsg && (
+        <div className="animate-fade-slide-up mb-5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-medium text-indigo-900">
+          {transferMsg}
+        </div>
+      )}
 
       {showEditBook && (
         <form

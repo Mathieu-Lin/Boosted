@@ -26,6 +26,19 @@ const TRANSLATIONS: Record<Locale, Dictionary> = {
     "toast.exportError": "Failed to export data.",
     "toast.importSuccess": "Imported {folders} folder(s), {decks} deck(s), {cards} card(s), {books} book(s), {lessons} lesson(s).",
     "toast.importError": "Invalid backup file or import error.",
+    "transfer.exportFolder": "Export folder",
+    "transfer.importFolder": "Import into folder",
+    "transfer.exportCategory": 'Export "{name}"',
+    "transfer.importCategory": 'Import into "{name}"',
+    "transfer.exportDeck": "Export deck",
+    "transfer.importCards": "Import cards",
+    "transfer.exportBook": "Export book",
+    "transfer.importLessons": "Import lessons",
+    "transfer.exportBooks": "Export books",
+    "transfer.importBooks": "Import books",
+    "transfer.cardsImported": "Imported {count} card(s) into this deck!",
+    "transfer.lessonsImported": "Imported {count} lesson(s) into this book!",
+
 
     // Dashboard
     "dashboard.newDeckBtn": "+ New Deck",
@@ -240,6 +253,19 @@ const TRANSLATIONS: Record<Locale, Dictionary> = {
     "toast.exportError": "Erreur lors de l'export des données.",
     "toast.importSuccess": "Import réussi : {folders} dossier(s), {decks} paquet(s), {cards} carte(s), {books} livre(s), {lessons} leçon(s).",
     "toast.importError": "Fichier invalide ou erreur lors de l'import.",
+    "transfer.exportFolder": "Exporter le dossier",
+    "transfer.importFolder": "Importer dans le dossier",
+    "transfer.exportCategory": "Exporter « {name} »",
+    "transfer.importCategory": "Importer dans « {name} »",
+    "transfer.exportDeck": "Exporter le paquet",
+    "transfer.importCards": "Importer des cartes",
+    "transfer.exportBook": "Exporter le livre",
+    "transfer.importLessons": "Importer des leçons",
+    "transfer.exportBooks": "Exporter les livres",
+    "transfer.importBooks": "Importer des livres",
+    "transfer.cardsImported": "{count} carte(s) importée(s) dans ce paquet !",
+    "transfer.lessonsImported": "{count} leçon(s) importée(s) dans ce livre !",
+
 
     // Dashboard
     "dashboard.newDeckBtn": "+ Nouveau paquet",

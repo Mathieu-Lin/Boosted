@@ -79,12 +79,19 @@ class ExportBookItem(BaseModel):
 
 
 class DataBackupPayload(BaseModel):
-    version: int = 4
+    version: int = 6
+    scope: Optional[str] = None
     exported_at: Optional[datetime] = None
     mode: Literal["merge", "replace"] = "merge"
+    target_folder_id: Optional[int] = None
+    target_category: Optional[str] = None
+    target_deck_id: Optional[int] = None
+    target_book_id: Optional[int] = None
     folders: list[ExportFolderItem] = Field(default_factory=list)
     decks: list[ExportDeckItem] = Field(default_factory=list)
+    cards: list[ExportCardItem] = Field(default_factory=list)
     books: list[ExportBookItem] = Field(default_factory=list)
+    lessons: list[ExportLessonItem] = Field(default_factory=list)
 
 
 def _clean_optional_str(value: Optional[str]) -> Optional[str]:
@@ -142,19 +149,102 @@ def _book_to_read(book: Book, session: Session) -> BookRead:
 
 
 # ==============================================================================
-# EXPORT & IMPORT (UTF-8 JSON Backup: Folders, Decks, Cards, Books, Lessons)
+# EXPORT & IMPORT (Global + Granular: Folder, Category, Deck, Book, Language)
 # ==============================================================================
 @router.get("/export")
-def export_data(session: Session = Depends(get_session)):
-    folders = session.exec(select(Folder).order_by(Folder.name.asc())).all()
-    folder_id_to_name = {f.id: f.name for f in folders}
+def export_data(
+    folder_id: Optional[int] = Query(default=None),
+    deck_id: Optional[int] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    book_id: Optional[int] = Query(default=None),
+    books_only: bool = Query(default=False),
+    language: Optional[str] = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    folders: list[Folder] = []
+    decks: list[Deck] = []
+    cards: list[Card] = []
+    books: list[Book] = []
+    lessons: list[Lesson] = []
+    scope = "all"
 
-    decks = session.exec(select(Deck).order_by(Deck.id.asc())).all()
-    cards = session.exec(select(Card).order_by(Card.id.asc())).all()
-    books = session.exec(select(Book).order_by(Book.id.asc())).all()
-    lessons = session.exec(
-        select(Lesson).order_by(Lesson.order_index.asc(), Lesson.id.asc())
-    ).all()
+    if deck_id is not None:
+        scope = "deck"
+        deck = session.get(Deck, deck_id)
+        if not deck:
+            raise HTTPException(status_code=404, detail="Deck not found")
+        decks = [deck]
+        cards = list(session.exec(select(Card).where(Card.deck_id == deck_id).order_by(Card.id.asc())).all())
+        if deck.folder_id is not None:
+            parent_folder = session.get(Folder, deck.folder_id)
+            if parent_folder:
+                folders = [parent_folder]
+    elif folder_id is not None:
+        scope = "folder"
+        folder = session.get(Folder, folder_id)
+        if not folder:
+            raise HTTPException(status_code=404, detail="Folder not found")
+        folders = [folder]
+        deck_stmt = select(Deck).where(Deck.folder_id == folder_id).order_by(Deck.id.asc())
+        if category and category.strip():
+            deck_stmt = deck_stmt.where(Deck.category.ilike(category.strip()))
+        decks = list(session.exec(deck_stmt).all())
+        deck_ids = [d.id for d in decks if d.id is not None]
+        if deck_ids:
+            cards = list(session.exec(select(Card).where(Card.deck_id.in_(deck_ids)).order_by(Card.id.asc())).all())
+    elif category and category.strip():
+        scope = "category"
+        decks = list(
+            session.exec(
+                select(Deck).where(Deck.category.ilike(category.strip())).order_by(Deck.id.asc())
+            ).all()
+        )
+        deck_ids = [d.id for d in decks if d.id is not None]
+        if deck_ids:
+            cards = list(session.exec(select(Card).where(Card.deck_id.in_(deck_ids)).order_by(Card.id.asc())).all())
+        folder_ids = list({d.folder_id for d in decks if d.folder_id is not None})
+        if folder_ids:
+            folders = list(
+                session.exec(select(Folder).where(Folder.id.in_(folder_ids)).order_by(Folder.name.asc())).all()
+            )
+    elif book_id is not None:
+        scope = "book"
+        book = session.get(Book, book_id)
+        if not book:
+            raise HTTPException(status_code=404, detail="Book not found")
+        books = [book]
+        lessons = list(
+            session.exec(
+                select(Lesson)
+                .where(Lesson.book_id == book_id)
+                .order_by(Lesson.order_index.asc(), Lesson.id.asc())
+            ).all()
+        )
+    elif books_only or (language and language.strip()):
+        scope = "books"
+        book_stmt = select(Book).order_by(Book.id.asc())
+        if language and language.strip():
+            book_stmt = book_stmt.where(Book.language.ilike(language.strip()))
+        books = list(session.exec(book_stmt).all())
+        book_ids = [b.id for b in books if b.id is not None]
+        if book_ids:
+            lessons = list(
+                session.exec(
+                    select(Lesson)
+                    .where(Lesson.book_id.in_(book_ids))
+                    .order_by(Lesson.order_index.asc(), Lesson.id.asc())
+                ).all()
+            )
+    else:
+        folders = list(session.exec(select(Folder).order_by(Folder.name.asc())).all())
+        decks = list(session.exec(select(Deck).order_by(Deck.id.asc())).all())
+        cards = list(session.exec(select(Card).order_by(Card.id.asc())).all())
+        books = list(session.exec(select(Book).order_by(Book.id.asc())).all())
+        lessons = list(
+            session.exec(select(Lesson).order_by(Lesson.order_index.asc(), Lesson.id.asc())).all()
+        )
+
+    folder_id_to_name = {f.id: f.name for f in folders}
 
     cards_by_deck: dict[int, list[dict]] = {}
     for card in cards:
@@ -178,7 +268,8 @@ def export_data(session: Session = Depends(get_session)):
         })
 
     return {
-        "version": 4,
+        "version": 6,
+        "scope": scope,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "folders": [
             {"name": f.name, "description": f.description, "color": f.color}
@@ -210,7 +301,97 @@ def export_data(session: Session = Depends(get_session)):
 
 @router.post("/import")
 def import_data(payload: DataBackupPayload, session: Session = Depends(get_session)):
-    if payload.mode == "replace":
+    now = datetime.now(timezone.utc)
+
+    # --- Case 1: Import cards directly into an existing Deck ---
+    if payload.target_deck_id is not None:
+        target_deck = session.get(Deck, payload.target_deck_id)
+        if not target_deck:
+            raise HTTPException(status_code=404, detail="Target deck not found")
+
+        incoming_cards: list[ExportCardItem] = list(payload.cards)
+        for d_item in payload.decks:
+            incoming_cards.extend(d_item.cards)
+
+        cards_imported = 0
+        for c_item in incoming_cards:
+            if not c_item.front.strip() or not c_item.back.strip():
+                continue
+            due_dt = c_item.due_date or now
+            if due_dt.tzinfo is None:
+                due_dt = due_dt.replace(tzinfo=timezone.utc)
+            session.add(
+                Card(
+                    deck_id=target_deck.id,
+                    front=c_item.front,
+                    back=c_item.back,
+                    extra_options=c_item.extra_options,
+                    due_date=due_dt,
+                    fsrs_state=c_item.fsrs_state or "{}",
+                )
+            )
+            cards_imported += 1
+
+        session.commit()
+        return {
+            "folders_imported": 0,
+            "decks_imported": 0,
+            "cards_imported": cards_imported,
+            "books_imported": 0,
+            "lessons_imported": 0,
+        }
+
+    # --- Case 2: Import lessons directly into an existing Book ---
+    if payload.target_book_id is not None:
+        target_book = session.get(Book, payload.target_book_id)
+        if not target_book:
+            raise HTTPException(status_code=404, detail="Target book not found")
+
+        incoming_lessons: list[ExportLessonItem] = list(payload.lessons)
+        for b_item in payload.books:
+            incoming_lessons.extend(b_item.lessons)
+
+        current_count = int(
+            session.exec(select(func.count(Lesson.id)).where(Lesson.book_id == target_book.id)).one() or 0
+        )
+
+        lessons_imported = 0
+        for l_item in incoming_lessons:
+            if not l_item.title.strip():
+                continue
+            current_count += 1
+            session.add(
+                Lesson(
+                    book_id=target_book.id,
+                    title=l_item.title.strip(),
+                    content=l_item.content or "",
+                    exercise_prompt=l_item.exercise_prompt or "",
+                    exercise_solution=l_item.exercise_solution or "",
+                    order_index=current_count,
+                    completed=bool(l_item.completed),
+                )
+            )
+            lessons_imported += 1
+
+        session.commit()
+        return {
+            "folders_imported": 0,
+            "decks_imported": 0,
+            "cards_imported": 0,
+            "books_imported": 0,
+            "lessons_imported": lessons_imported,
+        }
+
+    # --- Case 3: Standard or Folder/Category-scoped Import ---
+    forced_folder_id: Optional[int] = None
+    if payload.target_folder_id is not None:
+        if not session.get(Folder, payload.target_folder_id):
+            raise HTTPException(status_code=404, detail="Target folder not found")
+        forced_folder_id = payload.target_folder_id
+
+    forced_category = _clean_optional_str(payload.target_category)
+
+    if payload.mode == "replace" and forced_folder_id is None and forced_category is None:
         for lesson in session.exec(select(Lesson)).all():
             session.delete(lesson)
         for book in session.exec(select(Book)).all():
@@ -227,33 +408,33 @@ def import_data(payload: DataBackupPayload, session: Session = Depends(get_sessi
     folder_map: dict[str, int] = {f.name.strip().lower(): f.id for f in existing_folders}
 
     folders_imported = 0
-    for f_item in payload.folders:
-        clean_name = f_item.name.strip()
-        if not clean_name:
-            continue
-        key = clean_name.lower()
-        if key not in folder_map:
-            new_folder = Folder(
-                name=clean_name,
-                description=_clean_optional_str(f_item.description),
-                color=f_item.color or "indigo",
-            )
-            session.add(new_folder)
-            session.flush()
-            folder_map[key] = new_folder.id
-            folders_imported += 1
+    if forced_folder_id is None:
+        for f_item in payload.folders:
+            clean_name = f_item.name.strip()
+            if not clean_name:
+                continue
+            key = clean_name.lower()
+            if key not in folder_map:
+                new_folder = Folder(
+                    name=clean_name,
+                    description=_clean_optional_str(f_item.description),
+                    color=f_item.color or "indigo",
+                )
+                session.add(new_folder)
+                session.flush()
+                folder_map[key] = new_folder.id
+                folders_imported += 1
 
     decks_imported = 0
     cards_imported = 0
-    now = datetime.now(timezone.utc)
 
     for d_item in payload.decks:
         clean_title = d_item.title.strip()
         if not clean_title:
             continue
 
-        target_folder_id = None
-        if d_item.folder_name and d_item.folder_name.strip():
+        target_folder_id = forced_folder_id
+        if target_folder_id is None and d_item.folder_name and d_item.folder_name.strip():
             f_key = d_item.folder_name.strip().lower()
             if f_key not in folder_map:
                 auto_folder = Folder(name=d_item.folder_name.strip(), color="indigo")
@@ -266,7 +447,7 @@ def import_data(payload: DataBackupPayload, session: Session = Depends(get_sessi
         new_deck = Deck(
             title=clean_title,
             description=_clean_optional_str(d_item.description),
-            category=_clean_optional_str(d_item.category),
+            category=forced_category if forced_category is not None else _clean_optional_str(d_item.category),
             folder_id=target_folder_id,
         )
         session.add(new_deck)
@@ -316,7 +497,7 @@ def import_data(payload: DataBackupPayload, session: Session = Depends(get_sessi
                 content=l_item.content or "",
                 exercise_prompt=l_item.exercise_prompt or "",
                 exercise_solution=l_item.exercise_solution or "",
-                order_index=l_item.order_index if l_item.order_index is not None else idx,
+                order_index=l_item.order_index if l_item.order_index is not None else idx + 1,
                 completed=bool(l_item.completed),
             )
             session.add(new_lesson)

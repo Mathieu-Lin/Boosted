@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Card,
@@ -13,6 +13,9 @@ import {
   createCard,
   updateCard,
   deleteCard,
+  exportBackupData,
+  importBackupData,
+  triggerJsonDownload,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -39,6 +42,8 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
   const [editFront, setEditFront] = useState("");
   const [editBack, setEditBack] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [transferMsg, setTransferMsg] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     Promise.all([fetchDeck(id), fetchDeckCards(id), fetchFolders()])
@@ -124,6 +129,39 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
     }
   };
 
+  const showTransferMsg = (msg: string) => {
+    setTransferMsg(msg);
+    setTimeout(() => setTransferMsg((prev) => (prev === msg ? null : prev)), 4000);
+  };
+
+  const handleExportDeck = async () => {
+    if (!deck) return;
+    try {
+      const data = await exportBackupData({ deckId: deck.id });
+      triggerJsonDownload(data, `deck-${deck.title}`);
+      showTransferMsg(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.exportError"));
+    }
+  };
+
+  const handleImportCards = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !deck) return;
+    e.target.value = "";
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await importBackupData(parsed, { mode: "merge", targetDeckId: deck.id });
+      const refreshed = await fetchDeckCards(id);
+      setCards(refreshed);
+      showTransferMsg(t("transfer.cardsImported", { count: res.cards_imported }));
+    } catch (err) {
+      console.error(err);
+      showTransferMsg(t("toast.importError"));
+    }
+  };
+
   const handleDelete = async (cardId: number) => {
     if (!window.confirm(t("deck.deleteCardConfirm"))) return;
     try {
@@ -186,8 +224,33 @@ export default function DeckManagePage({ params }: { params: Promise<{ id: strin
           >
             {t("dashboard.modeQuiz")}
           </Link>
+          <button
+            onClick={handleExportDeck}
+            className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+          >
+            ↓ {t("transfer.exportDeck")}
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportCards}
+            className="hidden"
+          />
+          <button
+            onClick={() => importInputRef.current?.click()}
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+          >
+            ↑ {t("transfer.importCards")}
+          </button>
         </div>
       </div>
+
+      {transferMsg && (
+        <div className="animate-fade-slide-up mb-5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-medium text-indigo-900">
+          {transferMsg}
+        </div>
+      )}
 
       {/* Deck Metadata (Title, Description, Folder & Category) */}
       <form

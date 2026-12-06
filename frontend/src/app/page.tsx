@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Deck,
@@ -14,6 +14,9 @@ import {
   createFolder,
   updateFolder,
   deleteFolder,
+  exportBackupData,
+  importBackupData,
+  triggerJsonDownload,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -62,6 +65,11 @@ export default function DashboardPage() {
   const [category, setCategory] = useState("");
   const [deckFolderId, setDeckFolderId] = useState<string>("");
   const [creatingDeck, setCreatingDeck] = useState(false);
+
+  // Scoped export/import
+  const [transferNotice, setTransferNotice] = useState<string | null>(null);
+  const scopedFileInputRef = useRef<HTMLInputElement>(null);
+  const scopedImportTargetRef = useRef<{ folderId?: number; category?: string }>({});
 
   const loadFoldersAndCategories = useCallback(async () => {
     try {
@@ -236,6 +244,80 @@ export default function DashboardPage() {
     }
   };
 
+  const notifyTransfer = (msg: string) => {
+    setTransferNotice(msg);
+    setTimeout(() => {
+      setTransferNotice((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  };
+
+  const handleExportFolder = async (folder: Folder, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    try {
+      const data = await exportBackupData({ folderId: folder.id });
+      triggerJsonDownload(data, `folder-${folder.name}`);
+      notifyTransfer(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      notifyTransfer(t("toast.exportError"));
+    }
+  };
+
+  const handleExportCategory = async (cat: string) => {
+    try {
+      const data = await exportBackupData({ category: cat });
+      triggerJsonDownload(data, `category-${cat}`);
+      notifyTransfer(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      notifyTransfer(t("toast.exportError"));
+    }
+  };
+
+  const handleExportDeck = async (deck: Deck) => {
+    try {
+      const data = await exportBackupData({ deckId: deck.id });
+      triggerJsonDownload(data, `deck-${deck.title}`);
+      notifyTransfer(t("toast.exportSuccess"));
+    } catch (err) {
+      console.error(err);
+      notifyTransfer(t("toast.exportError"));
+    }
+  };
+
+  const triggerScopedImport = (target: { folderId?: number; category?: string }) => {
+    scopedImportTargetRef.current = target;
+    scopedFileInputRef.current?.click();
+  };
+
+  const handleScopedFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    try {
+      const parsed = JSON.parse(await file.text());
+      const target = scopedImportTargetRef.current;
+      const result = await importBackupData(parsed, {
+        mode: "merge",
+        targetFolderId: target.folderId,
+        targetCategory: target.category,
+      });
+      notifyTransfer(
+        t("toast.importSuccess", {
+          folders: result.folders_imported,
+          decks: result.decks_imported,
+          cards: result.cards_imported,
+          books: result.books_imported ?? 0,
+          lessons: result.lessons_imported ?? 0,
+        })
+      );
+      await Promise.all([loadFoldersAndCategories(), loadDecks()]);
+    } catch (err) {
+      console.error(err);
+      notifyTransfer(t("toast.importError"));
+    }
+  };
+
   const activeFolderObj =
     typeof selectedFolder === "number"
       ? folders.find((f) => f.id === selectedFolder)
@@ -259,13 +341,44 @@ export default function DashboardPage() {
           <p className="mt-1 text-sm text-slate-500">{t("app.tagline")}</p>
         </div>
 
-        <button
-          onClick={() => setShowDeckForm((prev) => !prev)}
-          className="self-start rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md hover:shadow-indigo-200 sm:self-auto"
-        >
-          {showDeckForm ? t("dashboard.closeForm") : t("dashboard.newDeckBtn")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <input
+            ref={scopedFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleScopedFileChange}
+            className="hidden"
+          />
+          {activeFolderObj && (
+            <>
+              <button
+                onClick={() => handleExportFolder(activeFolderObj)}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:text-indigo-700"
+              >
+                ↓ {t("transfer.exportFolder")}
+              </button>
+              <button
+                onClick={() => triggerScopedImport({ folderId: activeFolderObj.id })}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-700"
+              >
+                ↑ {t("transfer.importFolder")}
+              </button>
+            </>
+          )}
+          <button
+            onClick={() => setShowDeckForm((prev) => !prev)}
+            className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md hover:shadow-indigo-200"
+          >
+            {showDeckForm ? t("dashboard.closeForm") : t("dashboard.newDeckBtn")}
+          </button>
+        </div>
       </div>
+
+      {transferNotice && (
+        <div className="animate-fade-slide-up mb-5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-4 py-2.5 text-xs font-medium text-indigo-900">
+          {transferNotice}
+        </div>
+      )}
 
       <div className="grid gap-8 lg:grid-cols-[260px_1fr]">
         {/* ================= SIDEBAR: FOLDERS ================= */}
@@ -435,6 +548,13 @@ export default function DashboardPage() {
                       <div className="flex items-center gap-1">
                         <span className="text-xs text-slate-400">{folder.deck_count}</span>
                         <button
+                          onClick={(e) => handleExportFolder(folder, e)}
+                          title={t("transfer.exportFolder")}
+                          className="hidden rounded px-1 text-xs text-slate-400 hover:bg-indigo-100 hover:text-indigo-700 group-hover:inline-block"
+                        >
+                          ↓
+                        </button>
+                        <button
                           onClick={(e) => startEditFolder(folder, e)}
                           title={t("dashboard.editFolder")}
                           className="hidden rounded px-1 text-xs text-slate-400 hover:bg-indigo-100 hover:text-indigo-700 group-hover:inline-block"
@@ -570,6 +690,28 @@ export default function DashboardPage() {
                     {cat}
                   </button>
                 ))}
+              
+                {selectedCategory && (
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <button
+                      onClick={() => handleExportCategory(selectedCategory)}
+                      className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                    >
+                      ↓ {t("transfer.exportCategory", { name: selectedCategory })}
+                    </button>
+                    <button
+                      onClick={() =>
+                        triggerScopedImport({
+                          category: selectedCategory,
+                          folderId: typeof selectedFolder === "number" ? selectedFolder : undefined,
+                        })
+                      }
+                      className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                    >
+                      ↑ {t("transfer.importCategory", { name: selectedCategory })}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -596,13 +738,22 @@ export default function DashboardPage() {
                       <h3 className="text-lg font-semibold text-slate-900">
                         {deck.title}
                       </h3>
-                      <button
-                        onClick={() => handleDeleteDeck(deck)}
-                        title={t("dashboard.delete")}
-                        className="rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        {t("dashboard.delete")}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          onClick={() => handleExportDeck(deck)}
+                          title={t("transfer.exportDeck")}
+                          className="rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          onClick={() => handleDeleteDeck(deck)}
+                          title={t("dashboard.delete")}
+                          className="rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          {t("dashboard.delete")}
+                        </button>
+                      </div>
                     </div>
 
                     {deck.description && (
